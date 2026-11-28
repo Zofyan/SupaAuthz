@@ -1,0 +1,8 @@
+build/
+.gradle/
+*.class
+.idea/
+*.iml
+.DS_Store
+# Built by CI and attached to releases, never committed.
+/*.jar

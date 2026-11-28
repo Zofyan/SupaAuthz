@@ -1,0 +1,39 @@
+name: release
+
+# Pushing a tag v<version> builds, tests and publishes supaauthz.jar as a GitHub release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+      - name: Check that the tag matches the version in build.gradle
+        run: |
+          version="$(gradle -q printVersion --no-daemon)"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match build.gradle version $version" >&2
+            exit 1
+          fi
+      - name: Build and test
+        run: gradle build --no-daemon
+      - name: Checksum
+        run: cd build/libs && sha256sum supaauthz.jar > supaauthz.jar.sha256 && cat supaauthz.jar.sha256
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" build/libs/supaauthz.jar build/libs/supaauthz.jar.sha256 \
+            --title "SupaAuthz $GITHUB_REF_NAME" --generate-notes --verify-tag

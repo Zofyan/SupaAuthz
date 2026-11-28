@@ -1,0 +1,63 @@
+plugins {
+    id 'java'
+}
+
+// The release workflow checks that the pushed tag (v<version>) matches this.
+version = '0.1.0'
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // Burp provides Montoya at runtime, so compileOnly (not bundled into the jar).
+    // If Gradle cannot resolve this exact version, bump it to the latest
+    // net.portswigger.burp.extensions:montoya-api on Maven Central. The API
+    // surface used here (BurpExtension, HttpHandler, sendRequest, registerSuiteTab,
+    // ContextMenuItemsProvider) has been stable since 2023.
+    compileOnly 'net.portswigger.burp.extensions:montoya-api:2026.7'
+
+    // Tests exercise the verdict, identity, project and pattern logic with
+    // small fakes of the Montoya interfaces; no Burp needed.
+    testImplementation 'net.portswigger.burp.extensions:montoya-api:2026.7'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// Compiles to Java 17 bytecode (Burp runs on 17+). Uses whatever JDK runs Gradle
+// (17 or newer). If you prefer a pinned toolchain, swap this for a
+// java { toolchain { languageVersion = JavaLanguageVersion.of(17) } } block.
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+test {
+    useJUnit()
+    testLogging {
+        events 'failed'
+        exceptionFormat 'full'
+    }
+}
+
+// Montoya ships inside Burp, so a plain jar of our classes is all that is needed.
+
+tasks.register('printVersion') {
+    doLast { println project.version }
+}
+
+// Load build/libs/supaauthz.jar via Extensions > Add > Java.
+jar {
+    archiveBaseName = 'supaauthz'
+    // The file name stays supaauthz.jar; the version is in the manifest.
+    archiveVersion = ''
+    manifest {
+        attributes 'Implementation-Title': 'SupaAuthz',
+                   'Implementation-Version': project.version,
+                   'Implementation-Vendor': 'Resync'
+    }
+    // The license travels with the jar.
+    from(projectDir) {
+        include 'LICENSE', 'NOTICE'
+        into 'META-INF'
+    }
+}
