@@ -322,7 +322,7 @@ The requests and responses of a finding are kept in Burp's temp files, not in me
 
 `gradle build` compiles against the Montoya API and runs the unit tests (JUnit 4) in `src/test`. They cover the verdict rules, the row comparison and query tampering, token learning, project pinning, endpoint patterns, the org/role rules and the JSON/JWT helpers, using small fakes of the Montoya interfaces, so no Burp is needed. The same build runs in GitHub Actions on every push (`.github/workflows/build.yml`) and uploads the jar as an artifact.
 
-**Releases.** The version is set in `build.gradle`. Pushing a tag `v<version>` that matches it runs `.github/workflows/release.yml`, which builds, tests and attaches `supaauthz.jar` to a GitHub release. No jar is kept in the repository.
+**Releases.** The version is set in `build.gradle`. A tag `v<version>` that matches it, pushed from git or made by publishing a release on github.com, runs `.github/workflows/release.yml`, which builds, tests and attaches `supaauthz.jar` and its SHA-256 to the GitHub release. No jar is kept in the repository.
 
 `EngineFlowTest` drives the real engine through the HTTP handler and captures everything it sends, so the rules about which project is acted on, which tokens are learned and where tokens go are tested end to end. What the tests cannot cover is real Burp and real Supabase behaviour: the UI, and whether the servers answer the way the rules assume.
 

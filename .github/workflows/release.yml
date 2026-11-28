@@ -1,6 +1,7 @@
 name: release
 
-# Pushing a tag v<version> builds, tests and publishes supaauthz.jar as a GitHub release.
+# A tag v<version> (pushed from git, or made by publishing a release on github.com) builds,
+# tests and attaches supaauthz.jar to the GitHub release.
 on:
   push:
     tags: ['v*']
@@ -34,6 +35,11 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+        # Works for a tag pushed from git and for a release drafted on github.com (which creates the tag).
         run: |
-          gh release create "$GITHUB_REF_NAME" build/libs/supaauthz.jar build/libs/supaauthz.jar.sha256 \
-            --title "SupaAuthz $GITHUB_REF_NAME" --generate-notes --verify-tag
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" build/libs/supaauthz.jar build/libs/supaauthz.jar.sha256 --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" build/libs/supaauthz.jar build/libs/supaauthz.jar.sha256 \
+              --title "SupaAuthz $GITHUB_REF_NAME" --generate-notes --verify-tag
+          fi
