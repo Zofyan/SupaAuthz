@@ -45,7 +45,7 @@ public final class SupaAuthzTab {
             int c = columnAtPoint(e.getPoint());
             if (r < 0 || c < 0) return null;
             Object v = getValueAt(r, c);
-            return v == null ? null : "<html><body style='width:500px'>" + escape(String.valueOf(v)) + "</body></html>";
+            return v == null ? null : Ui.tip(String.valueOf(v));
         }
     };
     private final JTable identitiesTable = new JTable(identitiesModel) {
@@ -54,7 +54,7 @@ public final class SupaAuthzTab {
             int c = columnAtPoint(e.getPoint());
             if (r < 0 || c < 0) return null;
             Object v = getValueAt(r, c);
-            return v == null ? null : "<html><body style='width:400px'>" + escape(String.valueOf(v)) + "</body></html>";
+            return v == null ? null : Ui.tip(String.valueOf(v));
         }
     };
     /** Expiry is time-based, not event-based: re-evaluate banner and table periodically. */
@@ -68,7 +68,8 @@ public final class SupaAuthzTab {
     private final HttpRequestEditor replayReq;
     private final HttpResponseEditor replayResp;
 
-    private final JLabel statusBanner = new JLabel(" ");
+    /** Plain text on purpose: Burp does not render HTML in Swing components (see {@link Ui}). */
+    private final Ui.TextBlock statusBanner = new Ui.TextBlock(true);
     private final JTextArea explanationArea = new JTextArea(2, 80);
     private final JButton publicButton = new JButton();
     private final JButton policyButton = new JButton();
@@ -116,7 +117,6 @@ public final class SupaAuthzTab {
         topBottom.setResizeWeight(0.45);
         root.add(topBottom, BorderLayout.CENTER);
 
-        statusBanner.setOpaque(true);
         statusBanner.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
         root.add(statusBanner, BorderLayout.NORTH);
         refreshBanner();
@@ -136,25 +136,25 @@ public final class SupaAuthzTab {
         settings.add(check("Anon test", engine.settings.anonTest,
                 b -> { engine.settings.anonTest = b; coveragePanel.requestRefresh(); }));
         JCheckBox tamper = check("Tamper own queries", engine.settings.tamperTest, b -> engine.settings.tamperTest = b);
-        tamper.setToolTipText("Send each table read again as the same user without the app's filters and with select=*, "
-                + "to see whether RLS or only the app's query limits what comes back. Reads only, once per endpoint pattern.");
+        tamper.setToolTipText(Ui.tip("Send each table read again as the same user without the app's filters and with select=*, "
+                + "to see whether RLS or only the app's query limits what comes back. Reads only, once per endpoint pattern."));
         settings.add(tamper);
         JCheckBox refresh = check("Auto-refresh expired tokens",
                 engine.settings.autoRefresh, b -> { engine.settings.autoRefresh = b; refreshBanner(); });
-        refresh.setToolTipText("<html>Before a replay, an identity whose access token expires within 30s is refreshed with "
-                + "its captured refresh token<br>(POST /auth/v1/token?grant_type=refresh_token), like supabase-js does.<br>"
+        refresh.setToolTipText(Ui.tip("Before a replay, an identity whose access token expires within 30s is refreshed with "
+                + "its captured refresh token (POST /auth/v1/token?grant_type=refresh_token), like supabase-js does.\n"
                 + "Supabase rotates refresh tokens. When that user's browser later refreshes with the token SupaAuthz "
-                + "already spent,<br>SupaAuthz swaps in the current one (Proxy traffic only) so the session is not revoked.<br>"
-                + "If that browser does not go through Burp, it may be logged out after SupaAuthz refreshed twice.<br>"
-                + "Off: replays as identities with an expired token are skipped (SKIPPED).</html>");
+                + "already spent, SupaAuthz swaps in the current one (Proxy traffic only) so the session is not revoked.\n"
+                + "If that browser does not go through Burp, it may be logged out after SupaAuthz refreshed twice.\n"
+                + "Off: replays as identities with an expired token are skipped (SKIPPED)."));
         settings.add(refresh);
         JCheckBox rpc = check("Auto-test RPC calls (POST)",
                 engine.settings.autoTestRpc, b -> engine.settings.autoTestRpc = b);
         rpc.setForeground(new Color(0xB0, 0x60, 0x00));
-        rpc.setToolTipText("<html><b>Warning:</b> RPCs are Postgres functions and can have side effects "
-                + "(insert, update, delete, send mail, call webhooks).<br>"
-                + "With this on, every /rest/v1/rpc/* POST you make is replayed as every other identity and as anon.<br>"
-                + "Only enable it if you know the functions are read-only, or on a test environment.</html>");
+        rpc.setToolTipText(Ui.tip("WARNING: RPCs are Postgres functions and can have side effects "
+                + "(insert, update, delete, send mail, call webhooks).\n"
+                + "With this on, every /rest/v1/rpc/* POST you make is replayed as every other identity and as anon.\n"
+                + "Only enable it if you know the functions are read-only, or on a test environment."));
         settings.add(rpc);
         JCheckBox mut = check("Auto-test mutations (DANGER: writes data)",
                 engine.settings.testMutations, b -> engine.settings.testMutations = b);
@@ -162,15 +162,15 @@ public final class SupaAuthzTab {
         settings.add(mut);
 
         JCheckBox scope = check("Only in Burp scope", engine.settings.scopeOnly, b -> engine.settings.scopeOnly = b);
-        scope.setToolTipText("<html>Ignore every request that is not in Burp's target scope, also on active projects.<br>"
-                + "Off: SupaAuthz acts on the active projects (see Projects…), whatever the target scope says.</html>");
+        scope.setToolTipText(Ui.tip("Ignore every request that is not in Burp's target scope, also on active projects.\n"
+                + "Off: SupaAuthz acts on the active projects (see Projects…), whatever the target scope says."));
         settings.add(scope);
 
-        projectsButton.setToolTipText("<html>Supabase projects seen in your traffic. Only active ones are learned from, replayed against<br>"
-                + "or refreshed against; the rest is ignored, so another site built on Supabase is never tested by accident.<br>"
-                + "A project becomes active by itself when it is in Burp's target scope, when you added its host by hand,<br>"
-                + "or when it is the first one a logged-in user is seen on. Tick others here; once you have chosen<br>"
-                + "by hand, a login alone no longer activates anything.</html>");
+        projectsButton.setToolTipText(Ui.tip("Supabase projects seen in your traffic. Only active ones are learned from, replayed against "
+                + "or refreshed against; the rest is ignored, so another site built on Supabase is never tested by accident.\n"
+                + "A project becomes active by itself when it is in Burp's target scope, when you added its host by hand, "
+                + "or when it is the first one a logged-in user is seen on. Tick others here; once you have chosen "
+                + "by hand, a login alone no longer activates anything."));
         projectsButton.addActionListener(e -> showProjectsDialog());
         updateProjectsButton();
         settings.add(projectsButton);
@@ -204,17 +204,18 @@ public final class SupaAuthzTab {
         });
         settings.add(clear);
 
-        publicButton.setToolTipText("<html>Resources marked as intended public (reference tables, public buckets, read-only RPCs).<br>"
-                + "Their CRITICAL/VULNERABLE read findings show as INFO and new ones are hidden.<br>"
-                + "Mark one by right-clicking a finding, or a request in Proxy history / Repeater.</html>");
+        publicButton.setToolTipText(Ui.tip("Resources marked as intended public (reference tables, public buckets, read-only RPCs).\n"
+                + "Their CRITICAL/VULNERABLE read findings show as INFO and new ones are hidden.\n"
+                + "Mark one by right-clicking a finding, or a request in Proxy history / Repeater."));
         publicButton.addActionListener(e -> showPublicResourcesDialog());
         updatePublicButton();
         settings.add(publicButton);
 
-        policyButton.setToolTipText("<html>Org and role rules for multi-org apps: role ranking within an org, global roles,<br>"
-                + "and an optional JWT claim path for the org. A VULNERABLE replay the rules allow shows as EXPECTED;<br>"
-                + "the rest is labelled (cross-tenant, privilege escalation, same-org peer). Set orgs and Global per identity<br>"
-                + "in the identities table; mark tables shared within org by right-clicking a finding.</html>");
+        policyButton.setToolTipText(Ui.tip("Org and role rules for multi-org apps: role ranking within an org, global roles, "
+                + "and an optional JWT claim path for the org. A VULNERABLE replay the rules allow shows as EXPECTED; "
+                + "the rest is labelled (cross-tenant, privilege escalation, same-org peer).\n"
+                + "Set orgs and Global per identity in the identities table; mark tables shared within org "
+                + "by right-clicking a finding."));
         policyButton.addActionListener(e -> showPolicyDialog());
         updatePolicyButton();
         settings.add(policyButton);
@@ -445,38 +446,39 @@ public final class SupaAuthzTab {
 
     private void refreshBanner() {
         List<String> lines = new ArrayList<>();
-        Color bg = root.getBackground();
-        Color fg = root.getForeground();
+        // null = no warning: the banner is see-through and follows the theme's label colour.
+        Color bg = null;
+        Color fg = null;
 
         if (identities.serviceRoleSeen) {
             bg = new Color(0xB0, 0x00, 0x00);
             fg = Color.WHITE;
             String kind = identities.privilegedKeyKind != null ? identities.privilegedKeyKind : "service_role / sb_secret_ key";
-            lines.add("<b>CRITICAL:</b> a privileged key (" + escape(kind) + ") was seen in client traffic. "
+            lines.add("CRITICAL: a privileged key (" + kind + ") was seen in client traffic. "
                     + "service_role JWTs and sb_secret_ keys bypass RLS entirely. Investigate immediately.");
         } else {
             // Only identities of projects that are acted on: the others are never replayed.
             int ids = 0;
             for (Identity i : identities.active()) if (projects.isActive(i.host)) ids++;
-            lines.add(escape("Active identities: " + ids
+            lines.add("Active identities: " + ids
                     + (ids < 2 ? "  — log in as a second user to enable cross-identity testing."
-                               : "  — browsing as each user now auto-tests reads.")));
+                               : "  — browsing as each user now auto-tests reads."));
         }
 
         // Which project(s) are acted on, so a wrong pick is visible straight away.
         List<String> activeHosts = projects.active();
         int ignored = projects.ignored().size();
         if (activeHosts.isEmpty()) {
-            lines.add(escape("No active project yet: log in to the target app through Burp"
-                    + (ignored > 0 ? ", or tick one of the " + ignored + " Supabase host(s) seen so far under Projects…" : ".")));
+            lines.add("No active project yet: log in to the target app through Burp"
+                    + (ignored > 0 ? ", or tick one of the " + ignored + " Supabase host(s) seen so far under Projects…" : "."));
         } else {
             List<String> parts = new ArrayList<>();
             for (String h : activeHosts) {
                 parts.add(h + (identities.anonKey(h) == null ? " (anon key not yet seen)"
                         : identities.anonKeyIsJwt(h) ? " (anon key: legacy JWT)" : " (anon key: sb_publishable_)"));
             }
-            lines.add(escape("Testing: " + String.join(", ", parts)
-                    + (ignored > 0 ? "   — " + ignored + " other Supabase host(s) seen and ignored, see Projects…" : "")));
+            lines.add("Testing: " + String.join(", ", parts)
+                    + (ignored > 0 ? "   — " + ignored + " other Supabase host(s) seen and ignored, see Projects…" : ""));
         }
 
         // Active identities whose token is expired or was rejected.
@@ -487,12 +489,12 @@ public final class SupaAuthzTab {
             String state = id.currentTokenRejected() ? "rejected " + Identity.clock(id.rejectedAt)
                                                      : "expired " + id.expiryClock();
             if (engine.settings.autoRefresh && id.canRefresh()) {
-                willRefresh.add(escape(id.label + " (" + state + ")"));
+                willRefresh.add(id.label + " (" + state + ")");
             } else {
                 String why = !engine.settings.autoRefresh ? "auto-refresh off"
                         : id.refreshToken == null ? "no refresh token seen"
                         : id.refreshProblem;
-                skipped.add(escape(id.label + " (" + state + ", " + why + ")"));
+                skipped.add(id.label + " (" + state + ", " + why + ")");
             }
         }
         if (!skipped.isEmpty()) {
@@ -500,16 +502,18 @@ public final class SupaAuthzTab {
                 bg = new Color(0xFF, 0xE0, 0x99);
                 fg = Color.BLACK;
             }
-            lines.add("<b>Token expired:</b> replays as " + String.join(", ", skipped)
+            lines.add("TOKEN EXPIRED: replays as " + String.join(", ", skipped)
                     + " are skipped until a fresh token is seen. Use the app as that user, then retest.");
         }
         if (!willRefresh.isEmpty()) {
             lines.add("Token expired, will be refreshed before the next replay: " + String.join(", ", willRefresh) + ".");
         }
 
-        statusBanner.setBackground(bg);
-        statusBanner.setForeground(fg);
-        statusBanner.setText("<html>" + String.join("<br>", lines) + "</html>");
+        statusBanner.setOpaque(bg != null);
+        statusBanner.setBackground(bg != null ? bg : root.getBackground());
+        Color labelColor = UIManager.getColor("Label.foreground");
+        statusBanner.setForeground(fg != null ? fg : labelColor != null ? labelColor : root.getForeground());
+        statusBanner.setText(String.join("\n", lines));
     }
 
     private void showSelected() {
@@ -535,10 +539,6 @@ public final class SupaAuthzTab {
         }
     }
 
-    private static String escape(String s) {
-        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
-    }
-
     // ---- projects ------------------------------------------------------
 
     private void projectsChanged() {
@@ -562,8 +562,10 @@ public final class SupaAuthzTab {
         }
         JPanel p = new JPanel();
         p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-        p.add(new JLabel("<html>Only ticked projects are learned from, replayed against and refreshed against.<br>"
-                + "Leave anything that is not part of the engagement unticked.<br>&nbsp;</html>"));
+        JComponent intro = Ui.note("Only ticked projects are learned from, replayed against and refreshed against.\n"
+                + "Leave anything that is not part of the engagement unticked.\n");
+        intro.setAlignmentX(Component.LEFT_ALIGNMENT);
+        p.add(intro);
         List<JCheckBox> boxes = new ArrayList<>();
         for (String h : hosts) {
             JCheckBox cb = new JCheckBox(h, projects.isActive(h));
@@ -669,7 +671,9 @@ public final class SupaAuthzTab {
         g.gridy = y++;
         p.add(new JScrollPane(sharedList), g);
         g.gridy = y;
-        p.add(new JLabel("<html><i>Identities without any org count as one tenant. Several orgs: comma separated.</i></html>"), g);
+        JLabel orgNote = new JLabel("Identities without any org count as one tenant. Several orgs: comma separated.");
+        orgNote.setFont(orgNote.getFont().deriveFont(Font.ITALIC));
+        p.add(orgNote, g);
 
         int r = JOptionPane.showConfirmDialog(root, p, "Org & roles", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (r != JOptionPane.OK_OPTION) return;
@@ -684,10 +688,11 @@ public final class SupaAuthzTab {
         g.gridx = 0; g.gridy = y;
         p.add(new JLabel(label), g);
         g.gridx = 1;
-        field.setToolTipText(hint);
+        field.setToolTipText(Ui.tip(hint));
         p.add(field, g);
         g.gridx = 1; g.gridy = y + 1;
-        JLabel h = new JLabel("<html><small>" + escape(hint) + "</small></html>");
+        JLabel h = new JLabel(hint);
+        h.setFont(h.getFont().deriveFont(Math.max(8f, h.getFont().getSize2D() - 1f)));
         p.add(h, g);
         return y + 2;
     }

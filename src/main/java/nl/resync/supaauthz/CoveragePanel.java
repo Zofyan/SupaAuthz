@@ -44,7 +44,7 @@ final class CoveragePanel {
     private final JComboBox<Choice> whoFilter = new JComboBox<>();
     private final JCheckBox highOnly = new JCheckBox("High priority only");
     private final JButton replayButton = new JButton("Replay reads for gaps");
-    private final JLabel summary = new JLabel(" ");
+    private final Ui.TextBlock summary = new Ui.TextBlock(true);
 
     private final MatrixModel matrixModel = new MatrixModel();
     private final GapsModel gapsModel = new GapsModel();
@@ -118,12 +118,12 @@ final class CoveragePanel {
         whoFilter.addActionListener(e -> showGaps());
         bar.add(whoFilter);
         highOnly.addActionListener(e -> showGaps());
-        highOnly.setToolTipText("<html>Low priority: a role that nobody browsed this resource with (may be expected,<br>"
-                + "e.g. admin-only tables for a user), or a resource only loaded without login.</html>");
+        highOnly.setToolTipText(Ui.tip("Low priority: a role that nobody browsed this resource with (may be expected, "
+                + "e.g. admin-only tables for a user), or a resource only loaded without login."));
         bar.add(highOnly);
-        replayButton.setToolTipText("<html>Replays the recorded GET/HEAD owner requests behind the listed gaps<br>"
-                + "as the identities (and anon) they were never replayed as. Writes and RPC calls are never<br>"
-                + "replayed from here: use the right-click action for those.</html>");
+        replayButton.setToolTipText(Ui.tip("Replays the recorded GET/HEAD owner requests behind the listed gaps "
+                + "as the identities (and anon) they were never replayed as. Writes and RPC calls are never "
+                + "replayed from here: use the right-click action for those."));
         replayButton.addActionListener(e -> replayGaps());
         bar.add(replayButton);
 
@@ -212,10 +212,11 @@ final class CoveragePanel {
         parts.add(last.gaps.size() + " gaps (" + high + " high)");
         if (last.anonNote != null) parts.add(last.anonNote);
         if (fs.size() >= engine.settings.maxFindings) {
-            parts.add("<b>Findings limit (" + engine.settings.maxFindings + ") reached: newer results are not counted</b>");
+            parts.add("FINDINGS LIMIT (" + engine.settings.maxFindings + ") REACHED: newer results are not counted");
         }
-        if (tracker.overflowed()) parts.add("<b>Traffic log full (" + CoverageTracker.MAX_ENTRIES + " patterns)</b>");
-        summary.setText("<html>" + String.join(" &middot; ", parts) + "</html>");
+        if (tracker.overflowed()) parts.add("TRAFFIC LOG FULL (" + CoverageTracker.MAX_ENTRIES + " patterns)");
+        // Plain text: Burp does not render HTML in Swing components (see Ui).
+        summary.setText(String.join("  ·  ", parts));
     }
 
     private static final class Choice {
@@ -317,9 +318,7 @@ final class CoveragePanel {
     }
 
     private static String tip(String s) {
-        if (s == null || s.isEmpty()) return null;
-        String esc = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>");
-        return "<html><body style='width:450px'>" + esc + "</body></html>";
+        return Ui.tip(s);
     }
 
     /** Silences a combo's action listeners while it is repopulated. */
