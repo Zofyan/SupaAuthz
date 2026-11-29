@@ -111,7 +111,7 @@ final class CoveragePanel {
     // ---- layout ---------------------------------------------------------
 
     private void build() {
-        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        JPanel bar = new JPanel(new WrapLayout(FlowLayout.LEFT));
         groupBy.addActionListener(e -> rebuild());
         bar.add(groupBy);
         bar.add(new JLabel("  Gaps for:"));

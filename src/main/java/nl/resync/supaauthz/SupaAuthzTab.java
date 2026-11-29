@@ -130,7 +130,8 @@ public final class SupaAuthzTab {
     }
 
     private JComponent buildTop() {
-        JPanel settings = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        // WrapLayout: a plain FlowLayout here would cut off the buttons that do not fit on the first row.
+        JPanel settings = new JPanel(new WrapLayout(FlowLayout.LEFT));
         settings.add(check("Enabled", engine.settings.enabled, b -> engine.settings.enabled = b));
         settings.add(check("Auto-test (GET/HEAD)", engine.settings.autoTest, b -> engine.settings.autoTest = b));
         settings.add(check("Anon test", engine.settings.anonTest,
