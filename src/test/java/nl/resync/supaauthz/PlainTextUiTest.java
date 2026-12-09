@@ -155,7 +155,7 @@ public class PlainTextUiTest {
         List<String> bad = new ArrayList<>();
         List<Path> files;
         try (Stream<Path> s = Files.list(dir)) {
-            files = s.filter(p -> p.getFileName().toString().matches("(SupaAuthzTab|CoveragePanel|ContextMenu|Ui)\\.java"))
+            files = s.filter(p -> p.getFileName().toString().matches("(SupaAuthzTab|CoveragePanel|ContextMenu|PolicySettingsPanel|Ui)\\.java"))
                     .collect(Collectors.toList());
         }
         assertFalse(files.isEmpty());

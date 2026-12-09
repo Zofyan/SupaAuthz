@@ -2,18 +2,10 @@ package nl.resync.supaauthz;
 
 import burp.api.montoya.BurpExtension;
 import burp.api.montoya.MontoyaApi;
-import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.persistence.PersistedList;
 import burp.api.montoya.persistence.PersistedObject;
-import burp.api.montoya.ui.contextmenu.ContextMenuEvent;
-import burp.api.montoya.ui.contextmenu.ContextMenuItemsProvider;
 
-import javax.swing.*;
-import java.awt.Component;
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Set;
+import javax.swing.JOptionPane;
 
 /**
  * SupaAuthz — focused RLS / authorization oracle for Lovable + Supabase apps.
@@ -23,6 +15,9 @@ import java.util.Set;
  * read-only (GET/HEAD) by default.
  */
 public final class SupaAuthzExtension implements BurpExtension {
+
+    /** The name in Burp's extension list and in the BApp Store. The suite tab stays "SupaAuthz". */
+    static final String NAME = "SupaAuthz: Supabase RLS Authorization Tester";
 
     private static final String PUBLIC_KEY = "intendedPublicResources";
 
@@ -119,9 +114,32 @@ public final class SupaAuthzExtension implements BurpExtension {
         }
     }
 
+    /**
+     * The org and role rules are settings, so they live in Burp's Settings window and
+     * the tab's button opens it. A Burp from before settings panels existed (the method
+     * is missing, a LinkageError) gets the same panel in a dialog instead.
+     */
+    static void registerPolicySettings(MontoyaApi api, SupaAuthzTab tab, PolicySettingsPanel panel) {
+        Runnable dialog = () -> JOptionPane.showMessageDialog(tab.component(), panel.uiComponent(),
+                "Org & roles", JOptionPane.PLAIN_MESSAGE);
+        try {
+            api.userInterface().registerSettingsPanel(panel);
+            tab.setPolicyOpener(() -> {
+                try {
+                    api.userInterface().openSettingsWindow();
+                } catch (RuntimeException | LinkageError e) {
+                    dialog.run();
+                }
+            });
+        } catch (RuntimeException | LinkageError e) {
+            api.logging().logToOutput("SupaAuthz: this Burp has no extension settings panels; Org & roles opens as a dialog.");
+            tab.setPolicyOpener(dialog);
+        }
+    }
+
     @Override
     public void initialize(MontoyaApi api) {
-        api.extension().setName("SupaAuthz (Lovable/Supabase RLS)");
+        api.extension().setName(NAME);
 
         IdentityStore identities = new IdentityStore();
         SupabaseDetector detector = new SupabaseDetector();
@@ -148,54 +166,10 @@ public final class SupaAuthzExtension implements BurpExtension {
         api.http().registerHttpHandler(engine);
         api.userInterface().registerSuiteTab("SupaAuthz", tab.component());
 
-        // Right-click → deliberately test one request (including mutations).
-        api.userInterface().registerContextMenuItemsProvider(new ContextMenuItemsProvider() {
-            @Override
-            public List<Component> provideMenuItems(ContextMenuEvent event) {
-                if (event.selectedRequestResponses().isEmpty()
-                        && event.messageEditorRequestResponse().isEmpty()) {
-                    return List.of();
-                }
-                List<HttpRequestResponse> selected = new ArrayList<>(event.selectedRequestResponses());
-                event.messageEditorRequestResponse().ifPresent(m -> selected.add(m.requestResponse()));
+        // Right-click: deliberately test the selected request(s), including mutations.
+        api.userInterface().registerContextMenuItemsProvider(new ContextMenu(engine, detector, publicResources, policy));
 
-                // Tokens are only sent to an active Supabase project, so the action is
-                // only offered for requests to one. Anything else gets the reason instead.
-                String firstBlocker = null;
-                boolean testable = false;
-                for (HttpRequestResponse rr : selected) {
-                    String why = engine.manualTestBlocker(rr);
-                    if (why == null) testable = true;
-                    else if (firstBlocker == null) firstBlocker = why;
-                }
-                JMenuItem item;
-                if (testable) {
-                    item = new JMenuItem("SupaAuthz: test this request across identities");
-                    item.addActionListener(e -> {
-                        for (HttpRequestResponse rr : selected) {
-                            String why = engine.testManually(rr);
-                            if (why != null) api.logging().logToOutput("SupaAuthz: request not tested: " + why + ".");
-                        }
-                    });
-                } else {
-                    item = new JMenuItem("SupaAuthz: cannot test this request: " + firstBlocker);
-                    item.setEnabled(false);
-                }
-                List<Component> items = new ArrayList<>();
-                items.add(item);
-
-                // Mark / unmark the table, RPC or bucket of the selected request(s) as intended public.
-                Set<String> keys = new LinkedHashSet<>();
-                for (HttpRequestResponse rr : selected) {
-                    if (rr.request() == null) continue;
-                    String k = detector.resourceKey(rr.request());
-                    if (k != null) keys.add(k);
-                }
-                items.addAll(SupaAuthzTab.publicMenuItems(keys, publicResources, "SupaAuthz: "));
-                items.addAll(SupaAuthzTab.orgSharedMenuItems(keys, policy, "SupaAuthz: "));
-                return items;
-            }
-        });
+        registerPolicySettings(api, tab, new PolicySettingsPanel(policy));
 
         api.extension().registerUnloadingHandler(() -> {
             engine.shutdown();

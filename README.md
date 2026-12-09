@@ -24,6 +24,8 @@ Built and maintained by [Resync](https://re-sync.nl), manual penetration testing
 
 Requests whose original (owner) response was not 2xx are not auto-tested: an error baseline gives nothing useful to compare against. The right-click action still tests them if you want to.
 
+Requests with a body over 1 MB (uploads) are not auto-tested either, also with *Auto-test mutations* on: replaying an upload once per identity is rarely what you want. They show in *Coverage* as *large request body, not auto-tested*; the right-click action has no limit.
+
 ### Projects and scope
 
 A proxied browser talks to more Supabase projects than the one under test: any other site built on Supabase is `*.supabase.co` traffic too. SupaAuthz therefore keeps a list of project hosts and only acts on the **active** ones. Everything else is ignored: nothing is learned from it, nothing is replayed against it, and no token is ever sent to it.
@@ -41,7 +43,7 @@ Everything is kept per project: each project has its own anon key, and an identi
 
 Tick **Only in Burp scope** to also leave every request that is not in the target scope untested, even on an active project. Session upkeep is not limited by it: logins and refreshes on an active project are still followed, and a browser refresh is still given the current refresh token (see *Tokens*), otherwise a narrow scope would get your test users logged out.
 
-The right-click action follows the same rule. It is only offered for requests to an active project; on anything else the menu item is greyed out and says why. A misclick can therefore not send your users' tokens to another host.
+The right-click action follows the same rule. It is only offered for requests to an active project; on anything else the menu item is greyed out and says why. A misclick can therefore not send your users' tokens to another host. With more than 20 requests selected the menu shows one item (*test N requests across identities*) and does not inspect the selection first, so the menu opens at once; the same rule is then applied per request when you click, and what was skipped is logged with the reason. The mark items are only offered for selections of up to 20.
 
 The active and switched-off projects and the self-hosted hosts are stored in the Burp project file.
 
@@ -173,7 +175,7 @@ Marks are stored in the Burp project file (extension data), so they survive a re
 
 Many apps have several orgs (or teams), each with roles such as employee and admin, plus global admins. Out of the box every user-to-user leak is `VULNERABLE`, including an admin reading their own employees' data. Tell SupaAuthz the rules and it sorts those out.
 
-**Set up** with *Org & roles…*:
+**Set up** in Burp's *Settings* window, under the SupaAuthz panel (the *Org & roles…* button in the tab opens it). Press Enter or leave a field to apply it. The rules are stored in the Burp project, like before:
 
 - **Role ranking within an org**, low to high: `employee < manager < admin`. Roles are the ones in the identities table's *Role* column (detected from the JWT or typed by you), case-insensitive.
 - **Global roles**: `global_admin, superadmin`. Identities with these roles may access everything. You can also tick *Global* per identity.
@@ -198,7 +200,7 @@ In the identities table, **Org (editable)** shows the manual org, or the claim v
 
 The label replaces the *Comparison* column and starts the explanation. Identities without any org count as one tenant, so a single-tenant app with only `user < admin` works without typing orgs.
 
-**Shared within org**: right-click a finding (or a request in Proxy history / Repeater) and choose *Mark table projects as shared within org* when same-org peers may read each other's rows there (shared projects), but not elsewhere (salaries, private notes). Like intended-public marking, this only applies to reads and RPC calls: a peer's write that succeeds is never `EXPECTED`. It works without any other rule set up: with no orgs typed, all identities count as one tenant. It only changes `VULNERABLE` rows between two known identities; anonymous replays, `REVIEW` rows and tamper rows are not affected. Remove marks in the *Org & roles…* dialog or by right-clicking again.
+**Shared within org**: right-click a finding (or a request in Proxy history / Repeater) and choose *Mark table projects as shared within org* when same-org peers may read each other's rows there (shared projects), but not elsewhere (salaries, private notes). Like intended-public marking, this only applies to reads and RPC calls: a peer's write that succeeds is never `EXPECTED`. It works without any other rule set up: with no orgs typed, all identities count as one tenant. It only changes `VULNERABLE` rows between two known identities; anonymous replays, `REVIEW` rows and tamper rows are not affected. Remove marks in the SupaAuthz settings panel (*Org & roles…*) or by right-clicking again.
 
 Rules, per-identity orgs and Global flags (stored by JWT `sub`, so they apply again when the identity reappears), and shared tables are saved in the Burp project. All of it is applied at display time: changing a rule, an org or a role re-evaluates every finding. Intended public wins over the org rules: a marked table shows `INFO`.
 

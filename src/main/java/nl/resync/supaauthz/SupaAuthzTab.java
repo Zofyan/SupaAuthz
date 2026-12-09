@@ -73,6 +73,7 @@ public final class SupaAuthzTab {
     private final JTextArea explanationArea = new JTextArea(2, 80);
     private final JButton publicButton = new JButton();
     private final JButton policyButton = new JButton();
+    private volatile Runnable policyOpener = () -> { };
     private final JButton projectsButton = new JButton();
     private boolean findingsLimitLogged;
     /** Rows in the findings list, readable from the replay threads (the model itself belongs to the EDT). */
@@ -216,8 +217,8 @@ public final class SupaAuthzTab {
                 + "and an optional JWT claim path for the org. A VULNERABLE replay the rules allow shows as EXPECTED; "
                 + "the rest is labelled (cross-tenant, privilege escalation, same-org peer).\n"
                 + "Set orgs and Global per identity in the identities table; mark tables shared within org "
-                + "by right-clicking a finding."));
-        policyButton.addActionListener(e -> showPolicyDialog());
+                + "by right-clicking a finding.\nThe rules are in Burp's Settings window; this button opens it."));
+        policyButton.addActionListener(e -> policyOpener.run());
         updatePolicyButton();
         settings.add(policyButton);
 
@@ -643,59 +644,12 @@ public final class SupaAuthzTab {
         policyButton.setText("Org & roles" + (r.isEmpty() ? "" : " (" + r + ")") + "…");
     }
 
-    private void showPolicyDialog() {
-        JTextField ranking = new JTextField(policy.rankingText(), 30);
-        JTextField globals = new JTextField(policy.globalRolesText(), 30);
-        String path = policy.orgClaimPath();
-        JTextField claim = new JTextField(path == null ? "" : path, 30);
-
-        DefaultListModel<String> sharedModel = new DefaultListModel<>();
-        List<String> shared = policy.orgSharedResources();
-        for (String k : shared) sharedModel.addElement(PublicResources.display(k));
-        JList<String> sharedList = new JList<>(sharedModel);
-        sharedList.setVisibleRowCount(5);
-
-        JPanel p = new JPanel(new GridBagLayout());
-        GridBagConstraints g = new GridBagConstraints();
-        g.anchor = GridBagConstraints.WEST;
-        g.insets = new Insets(3, 3, 3, 3);
-        g.fill = GridBagConstraints.HORIZONTAL;
-        int y = 0;
-        y = row(p, g, y, "Role ranking within an org (low < high):", ranking,
-                "e.g. employee < manager < admin. Roles as shown in the identities table (case-insensitive).");
-        y = row(p, g, y, "Global roles (comma separated):", globals,
-                "e.g. global_admin, superadmin. Identities with these roles may access everything.");
-        y = row(p, g, y, "Org from JWT claim path (optional):", claim,
-                "e.g. app_metadata.org_id or org_ids. Most Lovable apps keep membership in a table: type orgs by hand then.");
-        g.gridx = 0; g.gridy = y++; g.gridwidth = 2;
-        p.add(new JLabel("Shared within org (peers may read each other's rows; select to remove):"), g);
-        g.gridy = y++;
-        p.add(new JScrollPane(sharedList), g);
-        g.gridy = y;
-        JLabel orgNote = new JLabel("Identities without any org count as one tenant. Several orgs: comma separated.");
-        orgNote.setFont(orgNote.getFont().deriveFont(Font.ITALIC));
-        p.add(orgNote, g);
-
-        int r = JOptionPane.showConfirmDialog(root, p, "Org & roles", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-        if (r != JOptionPane.OK_OPTION) return;
-        policy.setRanking(ranking.getText());
-        policy.setGlobalRoles(globals.getText());
-        policy.setOrgClaimPath(claim.getText());
-        for (int i : sharedList.getSelectedIndices()) policy.unmarkOrgShared(shared.get(i));
-    }
-
-    private static int row(JPanel p, GridBagConstraints g, int y, String label, JTextField field, String hint) {
-        g.gridwidth = 1;
-        g.gridx = 0; g.gridy = y;
-        p.add(new JLabel(label), g);
-        g.gridx = 1;
-        field.setToolTipText(Ui.tip(hint));
-        p.add(field, g);
-        g.gridx = 1; g.gridy = y + 1;
-        JLabel h = new JLabel(hint);
-        h.setFont(h.getFont().deriveFont(Math.max(8f, h.getFont().getSize2D() - 1f)));
-        p.add(h, g);
-        return y + 2;
+    /**
+     * What the "Org & roles" button does. The extension sets this to opening Burp's
+     * Settings window, where the rules are a registered settings panel.
+     */
+    public void setPolicyOpener(Runnable opener) {
+        this.policyOpener = opener;
     }
 
     /** Mark / unmark "shared within org" items; shared with the Burp context menu. */

@@ -1,6 +1,7 @@
 package nl.resync.supaauthz;
 
 import burp.api.montoya.MontoyaApi;
+import burp.api.montoya.core.ByteArray;
 import burp.api.montoya.core.ToolType;
 import burp.api.montoya.http.handler.HttpHandler;
 import burp.api.montoya.http.handler.HttpRequestToBeSent;
@@ -13,8 +14,11 @@ import burp.api.montoya.http.message.responses.HttpResponse;
 
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -67,6 +71,12 @@ public final class AuthzEngine implements HttpHandler {
          */
         public volatile boolean tamperTest = true;
         public volatile int maxFindings = 5000;
+        /**
+         * Requests with a larger body are never auto-tested. Deduplication hashes the
+         * whole body on Burp's HTTP thread, and replaying an upload once per identity
+         * is rarely what the tester wants. The right-click action has no limit.
+         */
+        public volatile int maxAutoTestBodyBytes = 1 << 20;
     }
 
     private final MontoyaApi api;
@@ -332,6 +342,33 @@ public final class AuthzEngine implements HttpHandler {
     }
 
     /**
+     * The right-click action for a selection. Nothing is looked at on the calling
+     * (event) thread: the checks and the tests run on the worker pool, so a large
+     * selection cannot freeze Burp's UI. Requests that may not be tested are
+     * logged as one line per reason.
+     */
+    public void testManuallyLater(List<HttpRequestResponse> selection) {
+        List<HttpRequestResponse> copy = new ArrayList<>(selection);
+        pool.submit(() -> {
+            Map<String, Integer> skipped = new LinkedHashMap<>();
+            for (HttpRequestResponse rr : copy) {
+                if (Thread.currentThread().isInterrupted()) return;
+                String why;
+                try {
+                    why = testManually(rr);
+                } catch (RuntimeException e) {
+                    why = "error: " + e;
+                }
+                if (why != null) skipped.merge(why, 1, Integer::sum);
+            }
+            for (Map.Entry<String, Integer> e : skipped.entrySet()) {
+                api.logging().logToOutput("SupaAuthz: " + (e.getValue() == 1 ? "request" : e.getValue() + " requests")
+                        + " not tested: " + e.getKey() + ".");
+            }
+        });
+    }
+
+    /**
      * Auto-tests the request if the rules allow it. Returns null when it was
      * submitted (or was already tested), else why it was not, for coverage.
      */
@@ -351,8 +388,14 @@ public final class AuthzEngine implements HttpHandler {
                 || settings.testMutations;
         if (!allowed) return detector.isRpc(req) ? CoverageTracker.R_RPC : CoverageTracker.R_WRITE;
 
+        // This runs on Burp's HTTP thread and the dedup key hashes the whole body, so the
+        // length is checked first (no copy). A prefix hash instead would let two bodies
+        // that differ further on collide, and the second would silently go untested.
+        ByteArray body = req.body();
+        if (body != null && body.length() > settings.maxAutoTestBodyBytes) return CoverageTracker.R_LARGE_BODY;
+
         String sig = req.method() + "|" + req.url() + "|"
-                + bodyHash(req.body().getBytes()) + "|" + ownerId.sub;
+                + bodyHash(body == null ? new byte[0] : body.getBytes()) + "|" + ownerId.sub;
         if (!testedSignatures.add(sig)) return null; // already covered
 
         // Tampering is about the query's shape, so once per pattern and user is enough.

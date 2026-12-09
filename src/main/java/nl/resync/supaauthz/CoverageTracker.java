@@ -33,6 +33,7 @@ public final class CoverageTracker {
     public static final String R_RPC = "RPC call, auto-test RPC off";
     public static final String R_AUTOTEST_OFF = "auto-test off";
     public static final String R_FUNCTION = "edge function, never auto-tested";
+    public static final String R_LARGE_BODY = "large request body, not auto-tested";
     public static String ownerStatus(int status) {
         return "owner got " + (status == 0 ? "no response" : String.valueOf(status));
     }

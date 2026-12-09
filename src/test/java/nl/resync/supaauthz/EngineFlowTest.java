@@ -67,9 +67,12 @@ public class EngineFlowTest {
         });
     }
 
+    /** How often a body was copied out of Burp (ByteArray.getBytes()). */
+    private static final java.util.concurrent.atomic.AtomicInteger BODY_COPIES = new java.util.concurrent.atomic.AtomicInteger();
+
     private static ByteArray bytes(byte[] b) {
         Map<String, Function<Object[], Object>> m = new HashMap<>();
-        m.put("getBytes", a -> b.clone());
+        m.put("getBytes", a -> { BODY_COPIES.incrementAndGet(); return b.clone(); });
         m.put("length", a -> b.length);
         return fake(ByteArray.class, m);
     }
@@ -232,6 +235,7 @@ public class EngineFlowTest {
 
     private final List<Sent> sent = Collections.synchronizedList(new ArrayList<>());
     private final List<Finding> findings = Collections.synchronizedList(new ArrayList<>());
+    private final List<String> logged = Collections.synchronizedList(new ArrayList<>());
     private volatile Function<HttpRequest, HttpResponse> server = q -> plain(200, "[]");
 
     private AuthzEngine engine;
@@ -276,7 +280,9 @@ public class EngineFlowTest {
             return rr(q, server.apply(q));
         });
         Object http = fake(burp.api.montoya.http.Http.class, httpm);
-        Object logging = fake(burp.api.montoya.logging.Logging.class, new HashMap<>());
+        Map<String, Function<Object[], Object>> logm = new HashMap<>();
+        logm.put("logToOutput", a -> { logged.add(String.valueOf(a[0])); return null; });
+        Object logging = fake(burp.api.montoya.logging.Logging.class, logm);
         Map<String, Function<Object[], Object>> apim = new HashMap<>();
         apim.put("logging", a -> logging);
         apim.put("http", a -> http);
@@ -872,5 +878,138 @@ public class EngineFlowTest {
 
         assertSame(owner, findings.get(2).ownerRR);
         assertEquals("only the new replay is copied", before + 1, TEMP_COPIES.get());
+    }
+
+    // ---- BApp Store review: large bodies and the right-click menu --------------------------------
+
+    @Test public void aLargeBodyIsNotAutoTestedAndNotEvenCopied() throws Exception {
+        login(T, "A", "rtA");
+        login(T, "B", "rtB");
+        engine.settings.testMutations = true;
+        engine.settings.maxAutoTestBodyBytes = 16;
+        BODY_COPIES.set(0);
+
+        flow(r("POST", T, "/storage/v1/object/avatars/a.png").bearer(ids.get("A").accessToken).body("x".repeat(17)), 200, "{}");
+        settle();
+
+        assertTrue(sent.isEmpty());
+        assertEquals("the body is only measured on Burp's HTTP thread", 0, BODY_COPIES.get());
+        assertTrue(coverage.snapshot().stream().anyMatch(o -> o.notTested.containsKey(CoverageTracker.R_LARGE_BODY)));
+    }
+
+    @Test public void aBodyAtTheLimitIsStillAutoTested() throws Exception {
+        login(T, "A", "rtA");
+        login(T, "B", "rtB");
+        engine.settings.testMutations = true;
+        engine.settings.anonTest = false;
+        engine.settings.maxAutoTestBodyBytes = 16;
+
+        flow(r("POST", T, "/rest/v1/notes").bearer(ids.get("A").accessToken).body("x".repeat(16)), 200, "[{\"id\":1}]");
+        await(() -> sent.size() == 1);
+    }
+
+    @Test public void rightClickHasNoBodyLimit() throws Exception {
+        login(T, "A", "rtA");
+        login(T, "B", "rtB");
+        engine.settings.anonTest = false;
+        engine.settings.maxAutoTestBodyBytes = 16;
+        HttpRequestToBeSent q = r("POST", T, "/storage/v1/object/avatars/a.png").bearer(ids.get("A").accessToken).body("x".repeat(500)).req();
+
+        assertNull(engine.testManually(rr(q, plain(200, "{}"))));
+        await(() -> sent.size() == 1);
+    }
+
+    @Test public void bodiesThatOnlyDifferFarInAreBothTested() throws Exception {
+        // Why the dedup key hashes the whole body and not a prefix: the second call is another test.
+        login(T, "A", "rtA");
+        login(T, "B", "rtB");
+        engine.settings.autoTestRpc = true;
+        engine.settings.anonTest = false;
+        String shared = "{\"filter\":\"" + "a".repeat(600) + "\",\"id\":";
+
+        flow(r("POST", T, "/rest/v1/rpc/get_invoice").bearer(ids.get("A").accessToken).body(shared + "1}"), 200, "[{\"id\":1}]");
+        flow(r("POST", T, "/rest/v1/rpc/get_invoice").bearer(ids.get("A").accessToken).body(shared + "2}"), 200, "[{\"id\":2}]");
+        await(() -> sent.size() == 2);
+        // ... and the same call again is not.
+        flow(r("POST", T, "/rest/v1/rpc/get_invoice").bearer(ids.get("A").accessToken).body(shared + "2}"), 200, "[{\"id\":2}]");
+        settle();
+        assertEquals(2, sent.size());
+    }
+
+    /** A selected item that counts how often anything is read from it. */
+    private static HttpRequestResponse counted(HttpRequest q, java.util.concurrent.atomic.AtomicInteger reads) {
+        Map<String, Function<Object[], Object>> m = new HashMap<>();
+        m.put("request", a -> { reads.incrementAndGet(); return q; });
+        m.put("response", a -> { reads.incrementAndGet(); return plain(200, "[]"); });
+        return fake(HttpRequestResponse.class, m);
+    }
+
+    private ContextMenu menu() {
+        return new ContextMenu(engine, det, new PublicResources(), new AccessPolicy());
+    }
+
+    @Test public void aLargeSelectionIsNotInspectedWhileTheMenuIsBuilt() throws Exception {
+        login(T, "A", "rtA");
+        login(T, "B", "rtB");
+        engine.settings.anonTest = false;
+        java.util.concurrent.atomic.AtomicInteger reads = new java.util.concurrent.atomic.AtomicInteger();
+        List<HttpRequestResponse> selection = new ArrayList<>();
+        String tokenA = ids.get("A").accessToken;
+        for (int i = 0; i <= ContextMenu.PRECHECK_LIMIT; i++) {
+            selection.add(counted(r("GET", T, "/rest/v1/notes?id=eq." + i).bearer(tokenA).req(), reads));
+        }
+
+        List<java.awt.Component> items = menu().items(selection);
+
+        assertEquals(0, reads.get());
+        assertEquals(1, items.size());
+        javax.swing.JMenuItem item = (javax.swing.JMenuItem) items.get(0);
+        assertTrue(item.isEnabled());
+        assertEquals("SupaAuthz: test " + selection.size() + " requests across identities", item.getText());
+
+        item.doClick(0);
+        await(() -> sent.size() == selection.size()); // every request replayed once, as B
+    }
+
+    @Test public void aSmallSelectionStillSaysWhyItCannotBeTested() {
+        List<java.awt.Component> items = menu().items(List.of(
+                rr(r("GET", "bank.example.com", "/api/accounts").req(), plain(200, "[]"))));
+
+        javax.swing.JMenuItem item = (javax.swing.JMenuItem) items.get(0);
+        assertFalse(item.isEnabled());
+        assertTrue(item.getText(), item.getText().startsWith("SupaAuthz: cannot test this request: bank.example.com is not a Supabase host"));
+    }
+
+    @Test public void aSmallSelectionOffersTheTestAndTheMarkItems() throws Exception {
+        login(T, "A", "rtA");
+        login(T, "B", "rtB");
+        engine.settings.anonTest = false;
+        String tokenA = ids.get("A").accessToken;
+
+        List<java.awt.Component> items = menu().items(List.of(
+                rr(r("GET", T, "/rest/v1/notes?id=eq.1").bearer(tokenA).req(), plain(200, "[{\"id\":1}]")),
+                rr(r("GET", T, "/rest/v1/notes?id=eq.2").bearer(tokenA).req(), plain(200, "[{\"id\":2}]"))));
+
+        List<String> texts = new ArrayList<>();
+        for (java.awt.Component c : items) texts.add(((javax.swing.JMenuItem) c).getText());
+        assertEquals(List.of("SupaAuthz: test this request across identities",
+                "SupaAuthz: Mark table notes as intended public",
+                "SupaAuthz: Mark table notes as shared within org"), texts);
+
+        ((javax.swing.JMenuItem) items.get(0)).doClick(0);
+        await(() -> sent.size() == 2);
+    }
+
+    @Test public void skippedRequestsOfASelectionAreLoggedOncePerReason() throws Exception {
+        List<HttpRequestResponse> selection = new ArrayList<>();
+        for (int i = 0; i < 3; i++) selection.add(rr(r("GET", "bank.example.com", "/api/" + i).req(), plain(200, "[]")));
+
+        engine.testManuallyLater(selection);
+        await(() -> !logged.isEmpty());
+        settle();
+
+        assertEquals(1, logged.size());
+        assertTrue(logged.get(0), logged.get(0).startsWith("SupaAuthz: 3 requests not tested: bank.example.com is not a Supabase host"));
+        assertTrue(sent.isEmpty());
     }
 }

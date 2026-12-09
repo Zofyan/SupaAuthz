@@ -372,6 +372,8 @@ public final class Coverage {
                     + "right-click the request: SupaAuthz: test this request across identities";
         } else if (reasons.containsKey(CoverageTracker.R_WRITE)) {
             step = "Right-click the request: SupaAuthz: test this request across identities";
+        } else if (reasons.containsKey(CoverageTracker.R_LARGE_BODY)) {
+            step = "Large body (upload): right-click the request: SupaAuthz: test this request across identities";
         } else if (reasons.containsKey(CoverageTracker.R_RPC)) {
             step = "Right-click the call, or enable Auto-test RPC calls if the function is read-only";
         } else if (reasons.containsKey(CoverageTracker.R_AUTOTEST_OFF)) {
